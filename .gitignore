@@ -1,0 +1,24 @@
+# Compiled CUDA/C++ binaries (built from .cu, no extension)
+matmul
+matmul_naive
+matmul_tiled
+matmul_fused
+stress
+
+# Object files and other build output
+*.o
+*.obj
+*.out
+*.exe
+
+# Python virtual environment and caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Editor / OS noise
+*.swp
+.vscode/
+.idea/
+.DS_Store
