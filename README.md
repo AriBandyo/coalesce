@@ -31,27 +31,33 @@ deepens into the part most applicants won't have.
 
 ## Status
 
-| Phase | Description                                         | State                                            |
-| ----- | --------------------------------------------------- | ------------------------------------------------ |
-| **0** | First measured kernels — vector add, naive matmul   | ✅ Complete                                      |
-| **1** | Fused GEMM + bias + GELU — the anchor               | ✅ Complete                                      |
-| 1A    | Tiled matmul, benchmarked                           | ✅ (numbers superseded — see Phase 2)            |
-| 1B    | Bottleneck analysis                                 | ✅ Analytical (counters unavailable — see notes) |
-| 1C    | Fused kernel + scaling study                        | ✅ 4.01% at N=4096, bit-exact                    |
-| 1D    | Writeup                                             | ✅ [`docs/phase1.md`](docs/phase1.md)            |
-| **2** | Register tiling + corrected harness + shape sweep   | ✅ [`docs/phase2.md`](docs/phase2.md)            |
-| 2A    | Benchmark harness rebuild (L2 flush, median timing) | ✅ `bench/bench_utils.cuh`                       |
-| 2B    | 4×4 register-tiled kernel                           | ✅ 3849 GFLOPS @ 4096²                           |
-| 2C    | cuBLAS baseline + 512–4096 shape sweep              | ✅ `bench/results/phase2.csv`                    |
-| **3** | MLIR dialect + lowering passes                      | ◻ Not started                                    |
-| **4** | Autotuning + capstone writeup                       | ◻ Not started                                    |
+| Phase   | Description                                             | State                                            |
+| ------- | ------------------------------------------------------- | ------------------------------------------------ |
+| **0**   | First measured kernels — vector add, naive matmul       | ✅ Complete                                      |
+| **1**   | Fused GEMM + bias + GELU — the anchor                   | ✅ Complete                                      |
+| 1A      | Tiled matmul, benchmarked                               | ✅ (numbers superseded — see Phase 2)            |
+| 1B      | Bottleneck analysis                                     | ✅ Analytical (counters unavailable — see notes) |
+| 1C      | Fused kernel + scaling study                            | ✅ 4.01% at N=4096, bit-exact                    |
+| 1D      | Writeup                                                 | ✅ [`docs/phase1.md`](docs/phase1.md)            |
+| **2**   | Register tiling + corrected harness + shape sweep       | ✅ [`docs/phase2.md`](docs/phase2.md)            |
+| 2A      | Benchmark harness rebuild (L2 flush, median timing)     | ✅ `bench/bench_utils.cuh`                       |
+| 2B      | 4×4 register-tiled kernel                               | ✅ 3849 GFLOPS @ 4096²                           |
+| 2C      | cuBLAS baseline + 512–4096 shape sweep                  | ✅ `bench/results/phase2.csv`                    |
+| **2.5** | Triton port — compiler vs. hand-tuned, tile sweep       | ✅ `05_matmul_triton/`                           |
+| **3**   | MLIR dialect + lowering passes                          | 🔨 In progress                                   |
+| 3A      | Dialect scaffolding + `coalesce-opt` driver + lit tests | ✅ 4 passed, 1 unsupported                       |
+| 3B      | Fusion rewrite pass (matmul → bias → gelu)              | ◻ Next                                           |
+| 3C      | Library-call lowering to existing CUDA kernels          | ◻                                                |
+| 3D      | End-to-end demo, fused vs. unfused                      | ◻                                                |
+| 3E      | lit/FileCheck tests + `docs/phase3.md`                  | ◻                                                |
+| **4**   | Autotuning + capstone writeup                           | ◻ Not started                                    |
 
 ---
 
 ## Results
 
-All measurements FP32, square matrices, median-of-100, L2 flushed between timed runs,
-after boost-clock stabilisation.
+All CUDA measurements FP32, square matrices, median-of-100, L2 flushed between timed
+runs, after boost-clock stabilisation.
 
 ### Kernel progression
 
@@ -121,6 +127,59 @@ it fits in cache, the round trip you eliminate was already cheap.
 > identically, so the _ratio_ is expected to hold; the absolute millisecond figures are
 > not comparable to the table above. Re-measurement through `bench_all` is pending.
 
+### Triton port (`05_matmul_triton`)
+
+The same tiled matmul written in Triton instead of CUDA, to measure what a compiler
+produces against a hand-tuned kernel on identical hardware.
+
+Harness flushes L2 (256 MB buffer) before every timed iteration and reports the median,
+matching `bench_utils.cuh`. Correctness uses relative Frobenius norm rather than
+elementwise `allclose`: random products contain near-zero entries where the relative
+term vanishes and an absolute tolerance decides, failing the whole check on one
+element even when the kernel is correct.
+
+| Kernel                            | Precision | GFLOPS @ 4096² |
+| --------------------------------- | --------- | -------------- |
+| Hand-written CUDA, register-tiled | FP32      | 3849           |
+| Triton, 64×64×16                  | FP32      | ~4200          |
+| Triton, 64×64×16                  | tf32      | 6411           |
+| Triton, 128×128×32, 8 warps       | tf32      | 8794           |
+| torch / cuBLAS                    | tf32      | ~9460          |
+
+Relative error: 4.2e-07 at FP32, 7.7e-04 at tf32 — three orders of magnitude apart,
+consistent with tf32's 10-bit mantissa.
+
+**Occupancy is not throughput.** Triton's kernel used 96 registers per thread against
+62 for the hand-written version, both with zero spills — roughly 5 resident blocks per
+SM against 8. The lower-occupancy kernel matched or beat the higher-occupancy one,
+trading occupancy for more loads in flight. It also allocated 16 KB of shared memory
+(two pipeline stages) rather than the three requested.
+
+**Tile shape was worth more than anything else measured.** The 64×64×16 shape derived
+by hand in Phase 2 was the _slowest_ working config in the sweep. Moving to 128×128×32
+gained 37% on identical kernel source. 128×128×64 failed to launch at all, requiring
+196,608 bytes of shared memory against a 101,376-byte limit — the constraint that
+bounds the search.
+
+> Run-to-run variance on a laptop 4060 is roughly 10% from thermal throttling, so the
+> CUDA-vs-Triton FP32 gap sits inside the noise band and is reported as comparable
+> rather than a win either way. The tile-shape and tensor-core gaps are far outside it.
+
+### MLIR scaffolding (Phase 3A)
+
+`coalesce-opt`, a compiler driver built on MLIR, with the `coalesce` dialect registered
+alongside MLIR's built-in dialects:
+
+```
+$ ./build/bin/coalesce-opt --help
+OVERVIEW: Coalesce optimizer driver
+Available Dialects: arith, builtin, coalesce, func
+```
+
+Derived from `mlir/examples/standalone` in the LLVM tree (Apache 2.0 with LLVM
+exceptions). No ops of its own yet — that is 3B. Test suite: 4 passing, 1 unsupported
+(Python bindings, disabled).
+
 ---
 
 ## Repository layout
@@ -130,7 +189,9 @@ it fits in cache, the round trip you eliminate was already cheap.
 02_matmul_tiled/    tiled.cuh    + matmul_tiled.cu     shared-memory tiled
 03_matmul_fused/    fused.cuh    + matmul_fused.cu     GEMM + bias + GELU
 04_matmul_regtile/  regtile.cuh  + matmul_regtile.cu   4×4 register tiled
+05_matmul_triton/   matmul_triton.py                   Triton port + tile sweep
 bench/              bench_utils.cuh, bench_all.cu      harness + driver
+mlir/               include/Coalesce, lib, coalesce-opt   MLIR dialect + driver
 docs/               phase1.md, phase2.md
 ```
 
@@ -143,23 +204,28 @@ timing code, and cross-kernel comparisons assumed those harnesses were equivalen
 
 ## Hardware / environment
 
-|                    |                                      |
-| ------------------ | ------------------------------------ |
-| GPU                | NVIDIA GeForce RTX 4060 Laptop, 8 GB |
-| Architecture       | Ada Lovelace, `sm_89`                |
-| FP32 peak          | ~14.6 TFLOPS                         |
-| DRAM bandwidth     | ~272 GB/s (128-bit GDDR6 @ 17 Gbps)  |
-| L2 cache           | 32 MB                                |
-| Registers per SM   | 65,536                               |
-| Max threads per SM | 1,536 (48 warps)                     |
-| Driver             | 610.88                               |
-| CUDA toolkit       | 12.8                                 |
-| Host               | WSL2, Ubuntu 25.10                   |
-| Host compiler      | g++-14 (via `-ccbin`)                |
+|                    |                                          |
+| ------------------ | ---------------------------------------- |
+| GPU                | NVIDIA GeForce RTX 4060 Laptop, 8 GB     |
+| Architecture       | Ada Lovelace, `sm_89`                    |
+| FP32 peak          | ~14.6 TFLOPS                             |
+| DRAM bandwidth     | ~272 GB/s (128-bit GDDR6 @ 17 Gbps)      |
+| L2 cache           | 32 MB                                    |
+| Registers per SM   | 65,536                                   |
+| Max threads per SM | 1,536 (48 warps)                         |
+| Driver             | 610.88                                   |
+| CUDA toolkit       | 12.8                                     |
+| Host               | WSL2, Ubuntu 25.10                       |
+| Host compiler      | g++-14 (via `-ccbin`)                    |
+| Triton             | 3.8.0, source build at `~/triton/triton` |
+| PyTorch            | 2.13.0+cu130                             |
+| LLVM / MLIR        | 23.0.0git, vendored via Triton           |
 
 ---
 
 ## Build and run
+
+### CUDA kernels
 
 The full benchmark sweep — every kernel, every shape, one process:
 
@@ -184,6 +250,42 @@ CUDA 12.8 supports. `-lcublas` only for `bench_all`.
 register spill in the register-tiled kernel would silently make it slower than the
 tiled one.
 
+### Triton port
+
+```bash
+cd 05_matmul_triton
+source ~/triton/triton/.venv/bin/activate
+python matmul_triton.py                                  # FP32, correctness + bench + PTX
+python matmul_triton.py --precision tf32 --no-ptx        # tensor cores
+python matmul_triton.py --precision tf32 --sweep --no-ptx  # tile-shape sweep
+```
+
+### MLIR dialect
+
+Builds against the LLVM 23.0.0git that ships with Triton, so no separate LLVM build is
+required.
+
+```bash
+cd mlir
+LLVM_DIR=$(ls -d ~/.triton/llvm/llvm-*-ubuntu-x64*)
+cmake -G Ninja -B build \
+  -DMLIR_DIR="$LLVM_DIR/lib/cmake/mlir" \
+  -DMLIR_INCLUDE_TESTS=ON \
+  -DLLVM_EXTERNAL_LIT="$(which lit)" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER="$LLVM_DIR/bin/clang" \
+  -DCMAKE_CXX_COMPILER="$LLVM_DIR/bin/clang++"
+cmake --build build --target check-coalesce
+```
+
+Use the `clang` that ships with the vendored LLVM rather than the system `g++`: the
+MLIR libraries were built with it, and mixing toolchains across a C++ library boundary
+risks ABI mismatches that surface as undefined-symbol walls at link time.
+
+Triton's vendored LLVM does not ship the `count` test utility that `lit` expects. A
+replacement lives in `mlir/tools-shim/count` and must be copied into `$LLVM_DIR/bin/`
+before the test target will run.
+
 ---
 
 ## Notes for future sessions
@@ -198,11 +300,17 @@ tiled one.
 - **Time each iteration separately, report the median.** One event pair around the
   whole loop makes a mean the only statistic available, and one throttled iteration
   then moves the reported figure.
+- **Thermal throttling sets a ~10% noise floor.** Repeated runs of the identical Triton
+  config at N=4096 spread across 3910–4282 GFLOPS. Do not report a difference smaller
+  than that as a result.
 - **Test data must be able to expose a broken kernel.** `A=1, B=1` hides transposed
   indices — the wrong element holds the same value as the right one. The harness uses
   `((i*7)%13)*0.1f` and `((i*3)%11)*0.1f`, checked against the tiled kernel's output.
   For the fused kernel, `B = 1/N` so the accumulator is 1.0 and GELU sees values where
   the curve actually bends.
+- **Elementwise `allclose` is the wrong correctness test for reduced precision.** Random
+  products contain near-zero entries where the relative term vanishes and `atol` alone
+  decides, failing on one element while the kernel is fine. Use a relative norm ratio.
 - **A kernel-name collision produces wrong numbers, not a build error.** With all
   kernel headers included in one translation unit, a launcher calling `matmul` instead
   of `matmul_tiled` compiles cleanly and silently benchmarks the wrong kernel. Caught
@@ -214,3 +322,7 @@ tiled one.
   `docs/phase1.md` and is arguably more instructive.
 - **Use `erff`, not the tanh approximation, for GELU.** PyTorch's default is the exact
   erf form. Mixing them produces small mismatches that look like kernel bugs.
+- **`lit` declares tool dependencies in two places.** `test/CMakeLists.txt` controls
+  build ordering; `lit`'s own `add_tool_substitutions` decides what must exist on disk.
+  Both have to agree, and a tool missing from the second is a fatal error regardless of
+  whether any test uses it.
