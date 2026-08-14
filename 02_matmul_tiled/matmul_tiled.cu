@@ -2,33 +2,13 @@
 #include <cstdlib>
 #include <cuda_runtime.h>
 
-#define TILE 16
-#define N 1024
 
-__global__ void matmul_tiled(const float* A, const float* B, float* C, int n) {
-    __shared__ float As[TILE][TILE];
-    __shared__ float Bs[TILE][TILE];
 
-    int row = blockIdx.y * TILE + threadIdx.y;
-    int col = blockIdx.x * TILE + threadIdx.x;
-
-    float acc = 0.0f;
-
-    for (int t = 0; t < n / TILE; ++t) {
-        As[threadIdx.y][threadIdx.x] = A[row * n + (t * TILE + threadIdx.x)];
-        Bs[threadIdx.y][threadIdx.x] = B[(t * TILE + threadIdx.y) * n + col];
-        __syncthreads();
-
-        for (int k = 0; k < TILE; ++k) {
-            acc += As[threadIdx.y][k] * Bs[k][threadIdx.x];
-        }
-        __syncthreads();
-    }
-
-    C[row * n + col] = acc;
-}
 
 int main() {
+
+    const int N = 1024;
+
     size_t bytes = (size_t)N * N * sizeof(float);
 
     float* h_A = (float*)malloc(bytes);
@@ -47,9 +27,12 @@ int main() {
 
     cudaMemcpy(d_A, h_A, bytes, cudaMemcpyHostToDevice);
     cudaMemcpy(d_B, h_B, bytes, cudaMemcpyHostToDevice);
+    
 
-    dim3 block(TILE, TILE);
-    dim3 grid(N / TILE, N / TILE);
+    //call the function formm the header file 
+    
+
+    
 
     // warm-up
     {
@@ -59,7 +42,7 @@ int main() {
     cudaEventRecord(ws);
     int w = 0;
     do {
-        matmul_tiled<<<grid, block>>>(d_A, d_B, d_C, N);
+        launch_tiled(d_A,d_B, d_C , N);
         ++w;
         if ((w % 50) == 0) {
             cudaEventRecord(we);
@@ -80,7 +63,7 @@ int main() {
     const int ITERS = 100;
     cudaEventRecord(start);
     for (int i = 0; i < ITERS; ++i) {
-        matmul_tiled<<<grid, block>>>(d_A, d_B, d_C, N);
+        launch_tiled(d_A,d_B, d_C , N);
     }
     cudaEventRecord(stop);
     cudaEventSynchronize(stop);

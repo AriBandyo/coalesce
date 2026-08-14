@@ -1,27 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cuda_runtime.h>
-
-#define N  1024 // square N X N matrices 
-#define TITLE 16 // 16x16 = 256 threads per block
-
-// the GPU read this part
-
-__global__ void matmul (const float* A, const float* B , float * C , int n) {
-
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-
-    //cmputation of dot product
-    if (row < n && col < n){
-        float sum = 0.0f;
-        for (int k = 0 ; k< n ; ++k){
-            sum += A[row*n+k] * B[k*n +col];
-        }
-        C[row * n +col] = sum;
-    }
-
-}
+#include "naive.cuh"
 
 int main() {
     size_t bytes = (size_t) N * N *sizeof(float);
@@ -47,10 +27,8 @@ int main() {
     cudaMemcpy(d_A , h_A , bytes , cudaMemcpyHostToDevice);
     cudaMemcpy(d_B , h_B , bytes , cudaMemcpyHostToDevice);
 
-    dim3 block(TITLE,TITLE);
-    dim3 grid((N + TITLE - 1) / TITLE , (N + TITLE - 1)/ TITLE);
+    launch_naive(d_A, d_B , d_C , N);
 
-    matmul<<<grid,block>>>(d_A, d_B , d_C , N);
     cudaDeviceSynchronize();
 
     cudaMemcpy(h_C, d_C, bytes, cudaMemcpyDeviceToHost);
