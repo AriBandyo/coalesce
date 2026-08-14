@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+import sys
+expected = int(sys.argv[1])
+actual = sum(1 for _ in sys.stdin)
+if actual != expected:
+    sys.stderr.write(f"Expected {expected} lines, got {actual}.\n")
+    sys.exit(1)
