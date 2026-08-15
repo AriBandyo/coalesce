@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-
+#include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/MLIRContext.h"
@@ -23,8 +23,9 @@ int main(int argc, char **argv) {
   // TODO: Register coalesce passes here.
 
   mlir::DialectRegistry registry;
-  registry.insert<mlir::coalesce::CoalesceDialect,
-                  mlir::arith::ArithDialect, mlir::func::FuncDialect>();
+registry.insert<mlir::coalesce::CoalesceDialect,
+                  mlir::arith::ArithDialect, mlir::func::FuncDialect,
+                  mlir::memref::MemRefDialect>();
   // Add the following to include *all* MLIR Core dialects, or selectively
   // include what you need like above. You only need to register dialects that
   // will be *parsed* by the tool, not the one generated
