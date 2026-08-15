@@ -10,8 +10,19 @@
 #define COALESCE_OPS
 
 include "Coalesce/CoalesceTypes.td"
+include "mlir/IR/EnumAttr.td"
 include "mlir/Interfaces/InferTypeOpInterface.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
+
+def EpilogueKind : I32EnumAttr<"EpilogueKind",
+    "Elementwise operation fused into a matmul epilogue",
+    [
+      I32EnumAttrCase<"None", 0, "none">,
+      I32EnumAttrCase<"Relu", 1, "relu">,
+    ]> {
+  let cppNamespace = "::mlir::coalesce";
+  let genSpecializedAttr = 1;
+}
 
 def Coalesce_FooOp : Coalesce_Op<"foo", [Pure,
                                              SameOperandsAndResultType]> {
@@ -25,11 +36,11 @@ def Coalesce_FooOp : Coalesce_Op<"foo", [Pure,
 
         Example:
 
-        ```mlir
+```mlir
         %0 = arith.constant 2 : i32
         // Apply the foo operation to %0
         %1 = coalesce.foo %0 : i32
-        ```
+```
     }];
 
     let arguments = (ins I32:$input);
@@ -37,6 +48,39 @@ def Coalesce_FooOp : Coalesce_Op<"foo", [Pure,
 
     let assemblyFormat = [{
         $input attr-dict `:` type($input)
+    }];
+}
+
+def Coalesce_MatmulOp : Coalesce_Op<"matmul"> {
+    let summary = "Matrix multiply writing into a preallocated buffer";
+    let description = [{
+        Computes `out = lhs * rhs` into a caller-provided destination buffer.
+        Mirrors the CUDA kernel signature from Phase 2, which takes a
+        preallocated `C` rather than returning one.
+    }];
+
+    let arguments = (ins Arg<AnyMemRef, "lhs", [MemRead]>:$lhs,
+                         Arg<AnyMemRef, "rhs", [MemRead]>:$rhs,
+                         Arg<AnyMemRef, "out", [MemWrite]>:$out);
+
+    let assemblyFormat = [{
+        $lhs `,` $rhs `,` $out attr-dict
+        `:` type($lhs) `,` type($rhs) `,` type($out)
+    }];
+}
+
+def Coalesce_ReluOp : Coalesce_Op<"relu"> {
+    let summary = "Elementwise ReLU writing into a preallocated buffer";
+    let description = [{
+        Computes `output = max(input, 0)` elementwise into a caller-provided
+        destination buffer.
+    }];
+
+    let arguments = (ins Arg<AnyMemRef, "input", [MemRead]>:$input,
+                         Arg<AnyMemRef, "output", [MemWrite]>:$output);
+
+    let assemblyFormat = [{
+        $input `,` $output attr-dict `:` type($input) `,` type($output)
     }];
 }
 
