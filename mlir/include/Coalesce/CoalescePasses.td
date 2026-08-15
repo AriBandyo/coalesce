@@ -26,5 +26,15 @@ def CoalesceSwitchBarFoo: Pass<"coalesce-switch-bar-foo", "::mlir::ModuleOp"> {
     ```
   }];
 }
+def CoalesceFuseEpilogue : Pass<"coalesce-fuse-epilogue", "::mlir::func::FuncOp"> {
+  let summary = "Fuse a matmul with its sole elementwise consumer";
+  let description = [{
+    Rewrites a `coalesce.matmul` feeding a `coalesce.relu` into a single
+    `coalesce.fused_matmul_epilogue`. Only fires when the intermediate buffer
+    is read by nothing except the epilogue, since after fusion that buffer is
+    never written.
+  }];
+  let dependentDialects = ["::mlir::coalesce::CoalesceDialect"];
+}
 
 #endif // COALESCE_PASS

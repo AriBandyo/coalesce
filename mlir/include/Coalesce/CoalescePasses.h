@@ -11,6 +11,7 @@
 #include "Coalesce/CoalesceDialect.h"
 #include "Coalesce/CoalesceOps.h"
 #include "mlir/Pass/Pass.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include <memory>
 
 namespace mlir {
