@@ -10,10 +10,15 @@
 #include "Coalesce/CoalesceOps.h"
 #include "Coalesce/CoalesceTypes.h"
 
+#include "mlir/IR/Builders.h"
+#include "mlir/IR/DialectImplementation.h"
+#include "llvm/ADT/TypeSwitch.h"
+
 using namespace mlir;
 using namespace mlir::coalesce;
 
 #include "Coalesce/CoalesceOpsDialect.cpp.inc"
+#include "Coalesce/CoalesceEnums.cpp.inc"
 
 //===----------------------------------------------------------------------===//
 // Coalesce dialect.

@@ -9,6 +9,7 @@ add_mlir_dialect_library(MLIRCoalesce
 
         DEPENDS
         MLIRCoalesceOpsIncGen
+        MLIRCoalesceEnumsIncGen
         MLIRCoalescePassesIncGen
 
         LINK_LIBS PUBLIC

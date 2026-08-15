@@ -21,7 +21,7 @@ def EpilogueKind : I32EnumAttr<"EpilogueKind",
       I32EnumAttrCase<"Relu", 1, "relu">,
     ]> {
   let cppNamespace = "::mlir::coalesce";
-  let genSpecializedAttr = 1;
+  let genSpecializedAttr = 0;
 }
 
 def Coalesce_FooOp : Coalesce_Op<"foo", [Pure,

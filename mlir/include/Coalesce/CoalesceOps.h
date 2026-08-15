@@ -15,6 +15,8 @@
 #include "mlir/Interfaces/InferTypeOpInterface.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 
+#include "Coalesce/CoalesceEnums.h.inc"
+
 #define GET_OP_CLASSES
 #include "Coalesce/CoalesceOps.h.inc"
 
