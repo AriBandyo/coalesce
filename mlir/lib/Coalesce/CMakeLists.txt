@@ -3,6 +3,7 @@ add_mlir_dialect_library(MLIRCoalesce
         CoalesceDialect.cpp
         CoalesceOps.cpp
         CoalescePasses.cpp
+        FuseEpilogue.cpp
 
         ADDITIONAL_HEADER_DIRS
         ${PROJECT_SOURCE_DIR}/include/Coalesce
@@ -16,4 +17,6 @@ add_mlir_dialect_library(MLIRCoalesce
         MLIRIR
         MLIRInferTypeOpInterface
         MLIRFuncDialect
+        MLIRMemRefDialect
+        MLIRTransforms
         )
