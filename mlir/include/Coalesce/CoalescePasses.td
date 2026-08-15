@@ -36,5 +36,15 @@ def CoalesceFuseEpilogue : Pass<"coalesce-fuse-epilogue", "::mlir::func::FuncOp"
   }];
   let dependentDialects = ["::mlir::coalesce::CoalesceDialect"];
 }
+def CoalesceLowerToLibrary : Pass<"coalesce-lower-to-library", "::mlir::ModuleOp"> {
+  let summary = "Lower fused matmul ops to calls into the CUDA runtime wrapper";
+  let description = [{
+    Replaces each `coalesce.fused_matmul_epilogue` with a `func.call` to an
+    `extern "C"` entry point selected by the op's epilogue attribute, and
+    declares that entry point at module scope if it is not already present.
+  }];
+  let dependentDialects = ["::mlir::func::FuncDialect",
+                           "::mlir::memref::MemRefDialect"];
+}
 
 #endif // COALESCE_PASS
