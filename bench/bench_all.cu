@@ -58,7 +58,7 @@ int main() {
             {"cublas",  [&]{ cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
                                          N, N, N, &alpha,
                                          d_B, N, d_A, N, &beta, d_C, N); }},
-            {"regtile", [&]{ launch_regtile(d_A, d_B, d_C, N); }},
+            {"regtile", [&]{ launch_regtile<Epilogue::None>(d_A, d_B, d_C, N); }},
         };
 
         for (auto& [name, launch] : kernels) {
